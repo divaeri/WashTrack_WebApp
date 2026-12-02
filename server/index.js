@@ -1,0 +1,207 @@
+import express from "express";
+import cors from "cors";
+import "dotenv/config";
+import { pool } from "./db.js";
+
+const app = express();
+app.use(cors({ origin: process.env.CLIENT_URL || "http://localhost:5173" }));
+app.use(express.json({ limit: "100kb" }));
+
+const asyncRoute = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+const positiveId = (value) => /^\d+$/.test(String(value)) && Number(value) > 0;
+const requiredText = (value, max) => typeof value === "string" && value.trim().length > 0 && value.trim().length <= max;
+
+app.get("/api/health", asyncRoute(async (_req, res) => {
+  await pool.query("SELECT 1");
+  res.json({ ok: true, service: "WashTrack API" });
+}));
+
+app.get("/api/lookups", asyncRoute(async (_req, res) => {
+  const [customers, staff, statuses] = await Promise.all([
+    pool.query("SELECT customer_id, customer_name, customer_contact FROM customer ORDER BY customer_name"),
+    pool.query("SELECT staff_id, staff_name FROM staff ORDER BY staff_name"),
+    pool.query("SELECT status_id, status_name, status_description FROM order_status ORDER BY status_id"),
+  ]);
+  res.json({ customers: customers.rows, staff: staff.rows, statuses: statuses.rows });
+}));
+
+// READ: search, filter, and list Laundry_Order records.
+app.get("/api/orders", asyncRoute(async (req, res) => {
+  const q = String(req.query.q || "").trim().slice(0, 80);
+  const status = req.query.status ? Number(req.query.status) : null;
+  if (status !== null && !positiveId(status)) return res.status(400).json({ error: "Choose a valid status." });
+  const result = await pool.query(
+    `SELECT o.order_id, o.pickup_code, o.order_date, o.expected_claim_date,
+            o.current_status_id, s.status_name, o.customer_id, c.customer_name,
+            o.staff_id, st.staff_name
+       FROM laundry_order o
+       JOIN customer c ON c.customer_id = o.customer_id
+       JOIN staff st ON st.staff_id = o.staff_id
+       JOIN order_status s ON s.status_id = o.current_status_id
+      WHERE ($1 = '' OR o.pickup_code ILIKE '%' || $1 || '%' OR c.customer_name ILIKE '%' || $1 || '%')
+        AND ($2::int IS NULL OR o.current_status_id = $2)
+      ORDER BY o.order_date DESC, o.order_id DESC`,
+    [q, status],
+  );
+  res.json(result.rows);
+}));
+
+app.get("/api/history", asyncRoute(async (_req, res) => {
+  const result = await pool.query(
+    `SELECT h.status_history_id, h.order_id, o.pickup_code, c.customer_name,
+            h.status_id, s.status_name, h.status_datetime, h.status_remarks, st.staff_name
+       FROM status_history h JOIN laundry_order o ON o.order_id = h.order_id
+       JOIN customer c ON c.customer_id = o.customer_id
+       JOIN order_status s ON s.status_id = h.status_id
+       JOIN staff st ON st.staff_id = h.staff_id
+      ORDER BY h.status_datetime DESC, h.status_history_id DESC`,
+  );
+  res.json(result.rows);
+}));
+
+// READ: one complete order record and its progress history.
+app.get("/api/orders/:id", asyncRoute(async (req, res) => {
+  if (!positiveId(req.params.id)) return res.status(400).json({ error: "Invalid order ID." });
+  const result = await pool.query(
+    `SELECT o.order_id, o.pickup_code, o.order_date, o.expected_claim_date,
+            o.current_status_id, s.status_name, o.customer_id, c.customer_name,
+            c.customer_contact, o.staff_id, st.staff_name
+       FROM laundry_order o JOIN customer c ON c.customer_id = o.customer_id
+       JOIN staff st ON st.staff_id = o.staff_id
+       JOIN order_status s ON s.status_id = o.current_status_id
+      WHERE o.order_id = $1`, [Number(req.params.id)],
+  );
+  if (!result.rowCount) return res.status(404).json({ error: "Order not found." });
+  const history = await pool.query(
+    `SELECT h.status_history_id, h.status_id, s.status_name, h.status_datetime,
+            h.status_remarks, st.staff_name
+       FROM status_history h JOIN order_status s ON s.status_id = h.status_id
+       JOIN staff st ON st.staff_id = h.staff_id
+      WHERE h.order_id = $1 ORDER BY h.status_datetime, h.status_history_id`, [Number(req.params.id)],
+  );
+  res.json({ ...result.rows[0], history: history.rows });
+}));
+
+// CREATE: validate the submitted values and record the starting status.
+app.post("/api/orders", asyncRoute(async (req, res) => {
+  const { pickup_code, expected_claim_date, current_status_id, customer_id, staff_id } = req.body || {};
+  if (!requiredText(pickup_code, 30) || !/^\d{4}-\d{2}-\d{2}$/.test(String(expected_claim_date || "")) ||
+      !positiveId(current_status_id) || !positiveId(customer_id) || !positiveId(staff_id)) {
+    return res.status(400).json({ error: "Enter a pickup code, expected claim date, customer, staff member, and status." });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const inserted = await client.query(
+      `INSERT INTO laundry_order (pickup_code, expected_claim_date, current_status_id, customer_id, staff_id)
+       VALUES ($1, $2, $3, $4, $5) RETURNING order_id`,
+      [pickup_code.trim(), expected_claim_date, Number(current_status_id), Number(customer_id), Number(staff_id)],
+    );
+    const orderId = inserted.rows[0].order_id;
+    await client.query(
+      "INSERT INTO status_history (order_id, status_id, staff_id, status_remarks) VALUES ($1, $2, $3, 'Order created')",
+      [orderId, Number(current_status_id), Number(staff_id)],
+    );
+    const statusName = await client.query("SELECT status_name FROM order_status WHERE status_id = $1", [Number(current_status_id)]);
+    if (/^ready( for pickup)?$/i.test(statusName.rows[0]?.status_name || "")) {
+      await client.query(
+        "INSERT INTO notification (customer_id, order_id, notification_message, notification_status) VALUES ($1, $2, $3, 'Unread')",
+        [Number(customer_id), orderId, `Your laundry order ${pickup_code.trim()} is ready for pickup.`],
+      );
+    }
+    if (/^claimed$/i.test(statusName.rows[0]?.status_name || "")) {
+      await client.query("INSERT INTO claim (order_id, customer_id, verified_by_staff_id) SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM claim WHERE order_id = $1)", [orderId, Number(customer_id), Number(staff_id)]);
+    }
+    await client.query("COMMIT");
+    res.status(201).json({ order_id: orderId });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    if (error.code === "23505") return res.status(409).json({ error: "That pickup code is already in use." });
+    if (error.code === "23503" || error.code === "23514") return res.status(400).json({ error: "Choose a valid customer, staff member, status, and date." });
+    throw error;
+  } finally { client.release(); }
+}));
+
+// UPDATE: changing status also appends an audit row to Status_History.
+app.put("/api/orders/:id", asyncRoute(async (req, res) => {
+  if (!positiveId(req.params.id)) return res.status(400).json({ error: "Invalid order ID." });
+  const { pickup_code, expected_claim_date, current_status_id, customer_id, staff_id } = req.body || {};
+  if (!requiredText(pickup_code, 30) || !/^\d{4}-\d{2}-\d{2}$/.test(String(expected_claim_date || "")) ||
+      !positiveId(current_status_id) || !positiveId(customer_id) || !positiveId(staff_id)) {
+    return res.status(400).json({ error: "Enter a pickup code, expected claim date, customer, staff member, and status." });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const before = await client.query("SELECT current_status_id FROM laundry_order WHERE order_id = $1 FOR UPDATE", [Number(req.params.id)]);
+    if (!before.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Order not found." }); }
+    const updated = await client.query(
+      `UPDATE laundry_order SET pickup_code = $1, expected_claim_date = $2,
+              current_status_id = $3, customer_id = $4, staff_id = $5
+        WHERE order_id = $6 RETURNING order_id`,
+      [pickup_code.trim(), expected_claim_date, Number(current_status_id), Number(customer_id), Number(staff_id), Number(req.params.id)],
+    );
+    if (Number(before.rows[0].current_status_id) !== Number(current_status_id)) {
+      await client.query(
+        "INSERT INTO status_history (order_id, status_id, staff_id, status_remarks) VALUES ($1, $2, $3, 'Status updated')",
+        [Number(req.params.id), Number(current_status_id), Number(staff_id)],
+      );
+      const statusName = await client.query("SELECT status_name FROM order_status WHERE status_id = $1", [Number(current_status_id)]);
+      if (/^ready( for pickup)?$/i.test(statusName.rows[0]?.status_name || "")) {
+        await client.query(
+          "INSERT INTO notification (customer_id, order_id, notification_message, notification_status) VALUES ($1, $2, $3, 'Unread')",
+          [Number(customer_id), Number(req.params.id), `Your laundry order ${pickup_code.trim()} is ready for pickup.`],
+        );
+      }
+      if (/^claimed$/i.test(statusName.rows[0]?.status_name || "")) {
+        await client.query("INSERT INTO claim (order_id, customer_id, verified_by_staff_id) SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM claim WHERE order_id = $1)", [Number(req.params.id), Number(customer_id), Number(staff_id)]);
+      }
+    }
+    await client.query("COMMIT");
+    res.json(updated.rows[0]);
+  } catch (error) {
+    await client.query("ROLLBACK");
+    if (error.code === "23505") return res.status(409).json({ error: "That pickup code is already in use." });
+    if (error.code === "23503" || error.code === "23514") return res.status(400).json({ error: "Choose a valid customer, staff member, status, and date." });
+    throw error;
+  } finally { client.release(); }
+}));
+
+// DELETE: child rows use ON DELETE CASCADE in the supplied database design.
+app.delete("/api/orders/:id", asyncRoute(async (req, res) => {
+  if (!positiveId(req.params.id)) return res.status(400).json({ error: "Invalid order ID." });
+  const result = await pool.query("DELETE FROM laundry_order WHERE order_id = $1 RETURNING order_id", [Number(req.params.id)]);
+  if (!result.rowCount) return res.status(404).json({ error: "Order not found." });
+  res.status(204).end();
+}));
+
+// Customer-facing lookup returns only the supplied pickup code, progress, and dates.
+app.get("/api/track/:code", asyncRoute(async (req, res) => {
+  const code = decodeURIComponent(req.params.code).trim().slice(0, 30);
+  const result = await pool.query(
+    `SELECT o.order_id, o.pickup_code, o.order_date, o.expected_claim_date,
+            s.status_name, s.status_description
+       FROM laundry_order o JOIN order_status s ON s.status_id = o.current_status_id
+      WHERE lower(o.pickup_code) = lower($1)`, [code],
+  );
+  if (!result.rowCount) return res.status(404).json({ error: "No order was found for that pickup code." });
+  const history = await pool.query(
+    `SELECT s.status_name, h.status_datetime, h.status_remarks
+       FROM status_history h JOIN order_status s ON s.status_id = h.status_id
+      WHERE h.order_id = $1 ORDER BY h.status_datetime, h.status_history_id`, [result.rows[0].order_id],
+  );
+  res.json({ ...result.rows[0], history: history.rows });
+}));
+
+app.use((req, res) => res.status(404).json({ error: "API route not found." }));
+app.use((error, _req, res, _next) => {
+  console.error(error);
+  res.status(error instanceof SyntaxError ? 400 : 500).json({ error: error instanceof SyntaxError ? "Request body must be valid JSON." : "The server could not complete that request." });
+});
+
+if (!process.env.VERCEL) {
+  const port = Number(process.env.PORT) || 3000;
+  app.listen(port, () => console.log(`WashTrack API listening on http://localhost:${port}`));
+}
+
+export default app;
