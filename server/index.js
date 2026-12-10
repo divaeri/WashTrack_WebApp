@@ -4,12 +4,23 @@ import "dotenv/config";
 import { pool } from "./db.js";
 
 const app = express();
-app.use(cors({ origin: process.env.CLIENT_URL || "http://localhost:5173" }));
+const toOrigin = (value) => {
+  try { return new URL(value.trim()).origin; } catch { return null; }
+};
+const allowedOrigins = [
+  ...String(process.env.CLIENT_URL || "").split(","),
+  "http://localhost:5173",
+].map(toOrigin).filter(Boolean);
+
+app.use(cors({ origin: allowedOrigins }));
 app.use(express.json({ limit: "100kb" }));
 
 const asyncRoute = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 const positiveId = (value) => /^\d+$/.test(String(value)) && Number(value) > 0;
 const requiredText = (value, max) => typeof value === "string" && value.trim().length > 0 && value.trim().length <= max;
+
+// Root route, so opening the plain backend link shows something friendly.
+app.get("/", (_req, res) => res.json({ message: "WashTrack API is running" }));
 
 app.get("/api/health", asyncRoute(async (_req, res) => {
   await pool.query("SELECT 1");
@@ -193,10 +204,18 @@ app.get("/api/track/:code", asyncRoute(async (req, res) => {
   res.json({ ...result.rows[0], history: history.rows });
 }));
 
+// 404 handler: must stay below all routes.
 app.use((req, res) => res.status(404).json({ error: "API route not found." }));
+
+// Error handler. The full error always goes to the Vercel Logs.
+// To also see it in the browser while debugging, set DEBUG_ERRORS=true on Vercel
+// (remove it again before your final demo).
 app.use((error, _req, res, _next) => {
   console.error(error);
-  res.status(error instanceof SyntaxError ? 400 : 500).json({ error: error instanceof SyntaxError ? "Request body must be valid JSON." : "The server could not complete that request." });
+  const isBadJson = error instanceof SyntaxError;
+  const body = { error: isBadJson ? "Request body must be valid JSON." : "The server could not complete that request." };
+  if (!isBadJson && process.env.DEBUG_ERRORS === "true") body.detail = error.message;
+  res.status(isBadJson ? 400 : 500).json(body);
 });
 
 if (!process.env.VERCEL) {
