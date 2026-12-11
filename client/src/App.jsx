@@ -89,33 +89,28 @@ function Shell({ children, current }) {
             <small>Laundry order tracking</small>
           </span>
         </a>
-        <nav aria-label="Main navigation">
-          {staff && (
-            <>
-              <a
-                className={current === "dashboard" ? "active" : ""}
-                href="#/dashboard"
-              >
-                Dashboard
-              </a>
-              <a
-                className={current === "orders" ? "active" : ""}
-                href="#/orders"
-              >
-                Orders
-              </a>
-              <a
-                className={current === "customers" ? "active" : ""}
-                href="#/customers"
-              >
-                Customers
-              </a>
-            </>
-          )}
-          <a className={current === "track" ? "active" : ""} href="#/track">
-            Track an order
-          </a>
-        </nav>
+        {staff && (
+          <nav aria-label="Main navigation">
+            <a
+              className={current === "dashboard" ? "active" : ""}
+              href="#/dashboard"
+            >
+              Dashboard
+            </a>
+            <a className={current === "orders" ? "active" : ""} href="#/orders">
+              Orders
+            </a>
+            <a
+              className={current === "customers" ? "active" : ""}
+              href="#/customers"
+            >
+              Customers
+            </a>
+            <a className={current === "track" ? "active" : ""} href="#/track">
+              Track an order
+            </a>
+          </nav>
+        )}
       </header>
       <main>{children}</main>
       <footer>
