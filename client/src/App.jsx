@@ -28,13 +28,62 @@ const StaffContext = createContext({
   lock: () => {},
 });
 
+// Ring logo with two layers of water that drift sideways. Change WATER to recolor it.
+const WATER = "#4392a9";
+function Logo() {
+  const wave = "M0 24 q7.5 -5 15 0 t15 0 t15 0 t15 0 t15 0 t15 0 V44 H0 Z";
+  return (
+    <svg
+      width="44"
+      height="44"
+      viewBox="0 0 44 44"
+      aria-hidden="true"
+      focusable="false"
+      style={{ flexShrink: 0 }}
+    >
+      <style>{`
+      .wash-wave-back { animation: wash-slide 3.6s linear infinite reverse; }
+      .wash-wave-front { animation: wash-slide 2.4s linear infinite; }
+      @keyframes wash-slide { from { transform: translateX(0); } to { transform: translateX(-30px); } }
+      @media (prefers-reduced-motion: reduce) { .wash-wave-back, .wash-wave-front { animation: none; } }
+    `}</style>
+      <defs>
+        <clipPath id="wash-logo-clip">
+          <circle cx="22" cy="22" r="15" />
+        </clipPath>
+      </defs>
+      <circle
+        cx="22"
+        cy="22"
+        r="18.5"
+        fill="none"
+        stroke={WATER}
+        strokeWidth="7"
+      />
+      <g clipPath="url(#wash-logo-clip)">
+        <g className="wash-wave-back">
+          <path
+            d={wave}
+            fill={WATER}
+            opacity="0.35"
+            transform="translate(0 -2)"
+          />
+        </g>
+        <g className="wash-wave-front">
+          <path d={wave} fill={WATER} />
+        </g>
+      </g>
+    </svg>
+  );
+}
+
 function Shell({ children, current }) {
   const { staff, lock } = useContext(StaffContext);
   return (
     <>
       <header className="topbar">
         <a className="brand" href={staff ? "#/dashboard" : "#/track"}>
-          <span className="logo" aria-hidden="true" />
+          <Logo />
           <span>
             <b>WashTrack</b>
             <small>Laundry order tracking</small>
