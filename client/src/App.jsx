@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import { api, clearStaffCode, getStaffCode, setStaffCode } from "./api.js";
@@ -566,6 +567,12 @@ function OrderForm({ id, lookups, onCancel, onSaved }) {
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // The error shows just above the Save button; scroll it into view so it is easy to see.
+  const errorRef = useRef(null);
+  useEffect(() => {
+    if (error)
+      errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [error]);
   useEffect(() => {
     if (id)
       api(`/orders/${id}`)
@@ -613,7 +620,6 @@ function OrderForm({ id, lookups, onCancel, onSaved }) {
           <p className="muted">
             Fields marked * are required. The order date is added automatically.
           </p>
-          {error && <div className="alert alert-error">{error}</div>}
           <label>
             Pickup code *
             <input
@@ -691,6 +697,11 @@ function OrderForm({ id, lookups, onCancel, onSaved }) {
               ))}
             </select>
           </label>
+          {error && (
+            <div ref={errorRef} className="alert alert-error" role="alert">
+              {error}
+            </div>
+          )}
           <div className="form-actions">
             <button className="button button-primary" disabled={busy}>
               {busy ? "Saving…" : "Save order"}
