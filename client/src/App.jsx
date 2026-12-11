@@ -560,14 +560,12 @@ function OrderForm({ id, lookups, onCancel, onSaved }) {
     pickup_code: "",
     expected_claim_date: "",
     current_status_id: "",
-    customer_id: "",
+    customer_name: "",
+    customer_contact: "",
     staff_id: "",
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  // Text the user types in the customer box (the real ID is kept in form.customer_id)
-  const [customerText, setCustomerText] = useState("");
-
   useEffect(() => {
     if (id)
       api(`/orders/${id}`)
@@ -576,44 +574,16 @@ function OrderForm({ id, lookups, onCancel, onSaved }) {
             pickup_code: order.pickup_code,
             expected_claim_date: String(order.expected_claim_date).slice(0, 10),
             current_status_id: String(order.current_status_id),
-            customer_id: String(order.customer_id),
+            customer_name: order.customer_name,
+            customer_contact: order.customer_contact || "",
             staff_id: String(order.staff_id),
           }),
         )
         .catch((e) => setError(e.message));
   }, [id]);
 
-  // Edit form: show the current customer's name once the order and customer list have loaded
-  useEffect(() => {
-    const current = lookups.customers.find(
-      (c) => String(c.customer_id) === String(form.customer_id),
-    );
-    if (current && !customerText) setCustomerText(current.customer_name);
-  }, [lookups.customers, form.customer_id]);
-
   const update = (event) =>
     setForm({ ...form, [event.target.name]: event.target.value });
-
-  // Turns the typed text into a customer_id, which is what the backend needs
-  function updateCustomer(event) {
-    const text = event.target.value;
-    setCustomerText(text);
-    const typed = text.trim().toLowerCase();
-    const match =
-      lookups.customers.find(
-        (c) =>
-          `${c.customer_name} · ${c.customer_contact}`.toLowerCase() === typed,
-      ) ||
-      lookups.customers.find((c) => c.customer_name.toLowerCase() === typed);
-    setForm((f) => ({
-      ...f,
-      customer_id: match ? String(match.customer_id) : "",
-    }));
-    // Blocks saving when the typed text isn't an existing customer
-    event.target.setCustomValidity(
-      match || !text ? "" : "Pick a customer from the list.",
-    );
-  }
 
   async function submit(event) {
     event.preventDefault();
@@ -656,24 +626,27 @@ function OrderForm({ id, lookups, onCancel, onSaved }) {
             />
           </label>
           <label>
-            Customer *
+            Customer name *
             <input
-              type="text"
-              list="customer-options"
-              value={customerText}
-              onChange={updateCustomer}
-              placeholder="Type a customer name"
+              name="customer_name"
+              value={form.customer_name}
+              onChange={update}
+              maxLength="100"
+              placeholder="e.g. Maria Santos"
               autoComplete="off"
               required
             />
-            <datalist id="customer-options">
-              {lookups.customers.map((c) => (
-                <option
-                  key={c.customer_id}
-                  value={`${c.customer_name} · ${c.customer_contact}`}
-                />
-              ))}
-            </datalist>
+          </label>
+          <label>
+            Contact number (new customers only)
+            <input
+              name="customer_contact"
+              value={form.customer_contact}
+              onChange={update}
+              maxLength="30"
+              placeholder="e.g. 09171234567"
+              autoComplete="off"
+            />
           </label>
           <label>
             Expected claim date *
@@ -711,9 +684,10 @@ function OrderForm({ id, lookups, onCancel, onSaved }) {
             >
               <option value="">Choose a staff member</option>
               {lookups.staff.map((s) => (
-                <option key={s.staff_id} value={s.staff_id}>
-                  {s.staff_name}
-                </option>
+                <option
+                  key={s.staff_id}
+                  value={s.staff_id}
+                >{`ID ${s.staff_id} · ${s.staff_name}`}</option>
               ))}
             </select>
           </label>
@@ -786,7 +760,9 @@ function OrderDetail({ id, onBack, onEdit, onDelete }) {
                 <dt>Expected claim</dt>
                 <dd>{dateText(order.expected_claim_date)}</dd>
                 <dt>Handled by</dt>
-                <dd>{order.staff_name}</dd>
+                <dd>
+                  {order.staff_name} (ID {order.staff_id})
+                </dd>
               </dl>
             </section>
             <section className="panel">
