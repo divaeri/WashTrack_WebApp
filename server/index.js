@@ -204,6 +204,26 @@ app.get(
   }),
 );
 
+// Finds the customer by typed name (ignoring capitals and extra spaces) or adds a new one.
+async function resolveCustomer(client, name, contact) {
+  const cleanName = String(name).trim().replace(/\s+/g, " ");
+  const found = await client.query(
+    "SELECT customer_id FROM customer WHERE lower(customer_name) = lower($1) ORDER BY customer_id LIMIT 1",
+    [cleanName],
+  );
+  if (found.rowCount) return Number(found.rows[0].customer_id);
+  const created = await client.query(
+    "INSERT INTO customer (customer_name, customer_contact) VALUES ($1, $2) RETURNING customer_id",
+    [
+      cleanName,
+      String(contact || "")
+        .trim()
+        .slice(0, 30),
+    ],
+  );
+  return Number(created.rows[0].customer_id);
+}
+
 // CREATE: validate the submitted values and record the starting status.
 app.post(
   "/api/orders",
@@ -212,26 +232,30 @@ app.post(
       pickup_code,
       expected_claim_date,
       current_status_id,
-      customer_id,
+      customer_name,
+      customer_contact,
       staff_id,
     } = req.body || {};
     if (
       !requiredText(pickup_code, 30) ||
       !/^\d{4}-\d{2}-\d{2}$/.test(String(expected_claim_date || "")) ||
+      !requiredText(customer_name, 100) ||
       !positiveId(current_status_id) ||
-      !positiveId(customer_id) ||
       !positiveId(staff_id)
     ) {
-      return res
-        .status(400)
-        .json({
-          error:
-            "Enter a pickup code, expected claim date, customer, staff member, and status.",
-        });
+      return res.status(400).json({
+        error:
+          "Enter a pickup code, expected claim date, customer, staff member, and status.",
+      });
     }
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+      const customerId = await resolveCustomer(
+        client,
+        customer_name,
+        customer_contact,
+      );
       const inserted = await client.query(
         `INSERT INTO laundry_order (pickup_code, expected_claim_date, current_status_id, customer_id, staff_id)
        VALUES ($1, $2, $3, $4, $5) RETURNING order_id`,
@@ -239,7 +263,7 @@ app.post(
           pickup_code.trim(),
           expected_claim_date,
           Number(current_status_id),
-          Number(customer_id),
+          customerId,
           Number(staff_id),
         ],
       );
@@ -258,7 +282,7 @@ app.post(
         await client.query(
           "INSERT INTO notification (customer_id, order_id, notification_message, notification_status) VALUES ($1, $2, $3, 'Unread')",
           [
-            Number(customer_id),
+            customerId,
             orderId,
             `Your laundry order ${pickup_code.trim()} is ready for pickup.`,
           ],
@@ -267,7 +291,7 @@ app.post(
       if (/^claimed$/i.test(statusName.rows[0]?.status_name || "")) {
         await client.query(
           "INSERT INTO claim (order_id, customer_id, verified_by_staff_id) SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM claim WHERE order_id = $1)",
-          [orderId, Number(customer_id), Number(staff_id)],
+          [orderId, customerId, Number(staff_id)],
         );
       }
       await client.query("COMMIT");
@@ -278,12 +302,14 @@ app.post(
         return res
           .status(409)
           .json({ error: "That pickup code is already in use." });
-      if (error.code === "23503" || error.code === "23514")
+      if (error.code === "22001")
         return res
           .status(400)
-          .json({
-            error: "Choose a valid customer, staff member, status, and date.",
-          });
+          .json({ error: "That customer name or contact number is too long." });
+      if (error.code === "23503" || error.code === "23514")
+        return res.status(400).json({
+          error: "Choose a valid customer, staff member, status, and date.",
+        });
       throw error;
     } finally {
       client.release();
@@ -301,22 +327,21 @@ app.put(
       pickup_code,
       expected_claim_date,
       current_status_id,
-      customer_id,
+      customer_name,
+      customer_contact,
       staff_id,
     } = req.body || {};
     if (
       !requiredText(pickup_code, 30) ||
       !/^\d{4}-\d{2}-\d{2}$/.test(String(expected_claim_date || "")) ||
+      !requiredText(customer_name, 100) ||
       !positiveId(current_status_id) ||
-      !positiveId(customer_id) ||
       !positiveId(staff_id)
     ) {
-      return res
-        .status(400)
-        .json({
-          error:
-            "Enter a pickup code, expected claim date, customer, staff member, and status.",
-        });
+      return res.status(400).json({
+        error:
+          "Enter a pickup code, expected claim date, customer, staff member, and status.",
+      });
     }
     const client = await pool.connect();
     try {
@@ -329,6 +354,11 @@ app.put(
         await client.query("ROLLBACK");
         return res.status(404).json({ error: "Order not found." });
       }
+      const customerId = await resolveCustomer(
+        client,
+        customer_name,
+        customer_contact,
+      );
       const updated = await client.query(
         `UPDATE laundry_order SET pickup_code = $1, expected_claim_date = $2,
               current_status_id = $3, customer_id = $4, staff_id = $5
@@ -337,7 +367,7 @@ app.put(
           pickup_code.trim(),
           expected_claim_date,
           Number(current_status_id),
-          Number(customer_id),
+          customerId,
           Number(staff_id),
           Number(req.params.id),
         ],
@@ -359,7 +389,7 @@ app.put(
           await client.query(
             "INSERT INTO notification (customer_id, order_id, notification_message, notification_status) VALUES ($1, $2, $3, 'Unread')",
             [
-              Number(customer_id),
+              customerId,
               Number(req.params.id),
               `Your laundry order ${pickup_code.trim()} is ready for pickup.`,
             ],
@@ -368,7 +398,7 @@ app.put(
         if (/^claimed$/i.test(statusName.rows[0]?.status_name || "")) {
           await client.query(
             "INSERT INTO claim (order_id, customer_id, verified_by_staff_id) SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM claim WHERE order_id = $1)",
-            [Number(req.params.id), Number(customer_id), Number(staff_id)],
+            [Number(req.params.id), customerId, Number(staff_id)],
           );
         }
       }
@@ -380,12 +410,14 @@ app.put(
         return res
           .status(409)
           .json({ error: "That pickup code is already in use." });
-      if (error.code === "23503" || error.code === "23514")
+      if (error.code === "22001")
         return res
           .status(400)
-          .json({
-            error: "Choose a valid customer, staff member, status, and date.",
-          });
+          .json({ error: "That customer name or contact number is too long." });
+      if (error.code === "23503" || error.code === "23514")
+        return res.status(400).json({
+          error: "Choose a valid customer, staff member, status, and date.",
+        });
       throw error;
     } finally {
       client.release();
