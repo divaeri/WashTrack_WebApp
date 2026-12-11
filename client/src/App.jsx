@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
-import { api } from "./api.js";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
+import { api, clearStaffCode, getStaffCode, setStaffCode } from "./api.js";
 
 const routeNow = () => decodeURI(window.location.hash.replace(/^#\/?/, ""));
 const go = (path) => {
@@ -14,11 +20,19 @@ const dateText = (value) =>
     : "—";
 const timeText = (value) => (value ? new Date(value).toLocaleString() : "—");
 
+// Shared staff state: customers only see the tracking page; staff unlock the rest with the staff code.
+const StaffContext = createContext({
+  staff: false,
+  setStaff: () => {},
+  lock: () => {},
+});
+
 function Shell({ children, current }) {
+  const { staff, lock } = useContext(StaffContext);
   return (
     <>
       <header className="topbar">
-        <a className="brand" href="#/dashboard">
+        <a className="brand" href={staff ? "#/dashboard" : "#/track"}>
           <span className="logo" aria-hidden="true" />
           <span>
             <b>WashTrack</b>
@@ -26,26 +40,46 @@ function Shell({ children, current }) {
           </span>
         </a>
         <nav aria-label="Main navigation">
-          <a
-            className={current === "dashboard" ? "active" : ""}
-            href="#/dashboard"
-          >
-            Dashboard
+          {staff && (
+            <>
+              <a
+                className={current === "dashboard" ? "active" : ""}
+                href="#/dashboard"
+              >
+                Dashboard
+              </a>
+              <a
+                className={current === "orders" ? "active" : ""}
+                href="#/orders"
+              >
+                Orders
+              </a>
+              <a
+                className={current === "customers" ? "active" : ""}
+                href="#/customers"
+              >
+                Customers
+              </a>
+            </>
+          )}
+          <a className={current === "track" ? "active" : ""} href="#/track">
+            Track an order
           </a>
-          <a className={current === "orders" ? "active" : ""} href="#/orders">
-            Orders
-          </a>
-          <a
-            className={current === "customers" ? "active" : ""}
-            href="#/customers"
-          >
-            Customers
-          </a>
-          <a href="#/track">Track an order</a>
         </nav>
       </header>
       <main>{children}</main>
-      <footer>WashTrack · Laundry order tracking</footer>
+      <footer>
+        WashTrack · Laundry order tracking ·{" "}
+        {staff ? (
+          <button className="text-link" onClick={lock}>
+            Lock staff access
+          </button>
+        ) : (
+          <a className="text-link" href="#/staff">
+            Staff access
+          </a>
+        )}
+      </footer>
     </>
   );
 }
@@ -143,7 +177,8 @@ function HistoryTable({ query, statusFilter, onView, onError }) {
   );
 }
 
-export default function App() {
+function AppRoutes() {
+  const { staff } = useContext(StaffContext);
   const [route, setRoute] = useState(routeNow());
   const [lookups, setLookups] = useState({
     customers: [],
@@ -163,7 +198,7 @@ export default function App() {
       setAlert({ message: "", error: false });
     };
     window.addEventListener("hashchange", change);
-    if (!window.location.hash) go("dashboard");
+    if (!window.location.hash) go(getStaffCode() ? "dashboard" : "track");
     return () => window.removeEventListener("hashchange", change);
   }, []);
 
@@ -185,14 +220,26 @@ export default function App() {
     }
   }, []);
 
+  // Staff data only loads after the code is accepted; locking clears it from memory.
   useEffect(() => {
-    loadLookups();
-    loadOrders();
-  }, [loadLookups, loadOrders]);
+    if (staff) {
+      loadLookups();
+      loadOrders();
+    } else {
+      setLookups({ customers: [], staff: [], statuses: [] });
+      setOrders([]);
+      setListRows([]);
+    }
+  }, [staff, loadLookups, loadOrders]);
 
   const parts = route.split("/").filter(Boolean);
   const section = parts[0] || "dashboard";
   const notify = (message, error = false) => setAlert({ message, error });
+
+  // Customers can only reach the tracking page (and the staff unlock page).
+  useEffect(() => {
+    if (!staff && section !== "track" && section !== "staff") go("track");
+  }, [staff, section]);
 
   useEffect(() => {
     if (section !== "orders" || parts[1] || parts[2]) return;
@@ -381,6 +428,8 @@ export default function App() {
     </Shell>
   );
 
+  if (section === "track") return <TrackPage />;
+  if (!staff) return section === "staff" ? <StaffUnlock /> : <TrackPage />;
   if (section === "orders" && (parts[1] === "new" || parts[2] === "edit")) {
     const id = parts[2] === "edit" ? parts[1] : null;
     return (
@@ -411,7 +460,6 @@ export default function App() {
   }
   if (section === "history") return ordersPage(true);
   if (section === "orders") return ordersPage(false);
-  if (section === "track") return <TrackPage />;
   if (section === "customers")
     return <CustomersPage customers={lookups.customers} />;
   return (
@@ -923,6 +971,85 @@ function CustomersPage({ customers }) {
         Customer records are used when creating orders. Customer editing is
         outside this project’s selected CRUD table.
       </p>
+    </Shell>
+  );
+}
+
+export default function App() {
+  const [staff, setStaff] = useState(() => Boolean(getStaffCode()));
+  useEffect(() => {
+    const locked = () => setStaff(false);
+    window.addEventListener("staff-locked", locked);
+    return () => window.removeEventListener("staff-locked", locked);
+  }, []);
+  const lock = () => {
+    clearStaffCode();
+    go("track");
+  };
+  return (
+    <StaffContext.Provider value={{ staff, setStaff, lock }}>
+      <AppRoutes />
+    </StaffContext.Provider>
+  );
+}
+
+function StaffUnlock() {
+  const { setStaff } = useContext(StaffContext);
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api("/staff/verify", {
+        method: "POST",
+        headers: { "x-staff-code": code.trim() },
+      });
+      setStaffCode(code.trim());
+      setStaff(true);
+      go("dashboard");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Shell current="staff">
+      <div className="form-shell">
+        <form className="panel form-panel" onSubmit={submit}>
+          <p className="eyebrow">STAFF ONLY</p>
+          <h1>Staff access</h1>
+          <p className="muted">
+            Enter the staff code to manage laundry orders.
+          </p>
+          {error && <div className="alert alert-error">{error}</div>}
+          <label>
+            Staff code *
+            <input
+              type="password"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              autoComplete="off"
+              required
+            />
+          </label>
+          <div className="form-actions">
+            <button className="button button-primary" disabled={busy}>
+              {busy ? "Checking…" : "Unlock"}
+            </button>
+            <button
+              type="button"
+              className="button button-outline"
+              onClick={() => go("track")}
+            >
+              Back to tracking
+            </button>
+          </div>
+        </form>
+      </div>
     </Shell>
   );
 }
