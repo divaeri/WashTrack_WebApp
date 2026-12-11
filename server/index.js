@@ -204,11 +204,26 @@ app.get(
   }),
 );
 
+const normName = (value) =>
+  String(value).trim().replace(/\s+/g, " ").toLowerCase();
+
+// Says which unique rule was hit instead of always blaming the pickup code. Full details go to the Vercel logs.
+function duplicateResponse(res, error) {
+  console.error("Duplicate value:", error.constraint, error.detail);
+  const pickup = /pickup/i.test(
+    `${error.constraint || ""} ${error.detail || ""}`,
+  );
+  const message = pickup
+    ? "That pickup code is already in use."
+    : `Another saved record already uses one of these values (${error.detail || error.constraint || "unique field"}).`;
+  return res.status(409).json({ error: message });
+}
+
 // Finds the customer by typed name (ignoring capitals and extra spaces) or adds a new one.
 async function resolveCustomer(client, name, contact) {
   const cleanName = String(name).trim().replace(/\s+/g, " ");
   const found = await client.query(
-    "SELECT customer_id FROM customer WHERE lower(customer_name) = lower($1) ORDER BY customer_id LIMIT 1",
+    "SELECT customer_id FROM customer WHERE lower(regexp_replace(trim(customer_name), '\\s+', ' ', 'g')) = lower($1) ORDER BY customer_id LIMIT 1",
     [cleanName],
   );
   if (found.rowCount) return Number(found.rows[0].customer_id);
@@ -243,10 +258,12 @@ app.post(
       !positiveId(current_status_id) ||
       !positiveId(staff_id)
     ) {
-      return res.status(400).json({
-        error:
-          "Enter a pickup code, expected claim date, customer, staff member, and status.",
-      });
+      return res
+        .status(400)
+        .json({
+          error:
+            "Enter a pickup code, expected claim date, customer, staff member, and status.",
+        });
     }
     const client = await pool.connect();
     try {
@@ -298,18 +315,17 @@ app.post(
       res.status(201).json({ order_id: orderId });
     } catch (error) {
       await client.query("ROLLBACK");
-      if (error.code === "23505")
-        return res
-          .status(409)
-          .json({ error: "That pickup code is already in use." });
+      if (error.code === "23505") return duplicateResponse(res, error);
       if (error.code === "22001")
         return res
           .status(400)
           .json({ error: "That customer name or contact number is too long." });
       if (error.code === "23503" || error.code === "23514")
-        return res.status(400).json({
-          error: "Choose a valid customer, staff member, status, and date.",
-        });
+        return res
+          .status(400)
+          .json({
+            error: "Choose a valid customer, staff member, status, and date.",
+          });
       throw error;
     } finally {
       client.release();
@@ -338,27 +354,29 @@ app.put(
       !positiveId(current_status_id) ||
       !positiveId(staff_id)
     ) {
-      return res.status(400).json({
-        error:
-          "Enter a pickup code, expected claim date, customer, staff member, and status.",
-      });
+      return res
+        .status(400)
+        .json({
+          error:
+            "Enter a pickup code, expected claim date, customer, staff member, and status.",
+        });
     }
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
       const before = await client.query(
-        "SELECT current_status_id FROM laundry_order WHERE order_id = $1 FOR UPDATE",
+        "SELECT o.current_status_id, o.customer_id, c.customer_name FROM laundry_order o JOIN customer c ON c.customer_id = o.customer_id WHERE o.order_id = $1 FOR UPDATE OF o",
         [Number(req.params.id)],
       );
       if (!before.rowCount) {
         await client.query("ROLLBACK");
         return res.status(404).json({ error: "Order not found." });
       }
-      const customerId = await resolveCustomer(
-        client,
-        customer_name,
-        customer_contact,
-      );
+      // Same customer name as before: keep the linked customer and leave the customer table alone.
+      const customerId =
+        normName(before.rows[0].customer_name) === normName(customer_name)
+          ? Number(before.rows[0].customer_id)
+          : await resolveCustomer(client, customer_name, customer_contact);
       const updated = await client.query(
         `UPDATE laundry_order SET pickup_code = $1, expected_claim_date = $2,
               current_status_id = $3, customer_id = $4, staff_id = $5
@@ -406,18 +424,17 @@ app.put(
       res.json(updated.rows[0]);
     } catch (error) {
       await client.query("ROLLBACK");
-      if (error.code === "23505")
-        return res
-          .status(409)
-          .json({ error: "That pickup code is already in use." });
+      if (error.code === "23505") return duplicateResponse(res, error);
       if (error.code === "22001")
         return res
           .status(400)
           .json({ error: "That customer name or contact number is too long." });
       if (error.code === "23503" || error.code === "23514")
-        return res.status(400).json({
-          error: "Choose a valid customer, staff member, status, and date.",
-        });
+        return res
+          .status(400)
+          .json({
+            error: "Choose a valid customer, staff member, status, and date.",
+          });
       throw error;
     } finally {
       client.release();
