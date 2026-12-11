@@ -2,21 +2,74 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "./api.js";
 
 const routeNow = () => decodeURI(window.location.hash.replace(/^#\/?/, ""));
-const go = (path) => { window.location.hash = `/${path}`; };
-const dateText = (value) => value ? new Date(`${String(value).slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "—";
-const timeText = (value) => value ? new Date(value).toLocaleString() : "—";
+const go = (path) => {
+  window.location.hash = `/${path}`;
+};
+const dateText = (value) =>
+  value
+    ? new Date(`${String(value).slice(0, 10)}T00:00:00`).toLocaleDateString(
+        undefined,
+        { year: "numeric", month: "short", day: "numeric" },
+      )
+    : "—";
+const timeText = (value) => (value ? new Date(value).toLocaleString() : "—");
 
 function Shell({ children, current }) {
-  return <><header className="topbar"><a className="brand" href="#/dashboard"><span className="logo" aria-hidden="true"/><span><b>WashTrack</b><small>Laundry order tracking</small></span></a><nav aria-label="Main navigation"><a className={current === "dashboard" ? "active" : ""} href="#/dashboard">Dashboard</a><a className={current === "orders" ? "active" : ""} href="#/orders">Orders</a><a className={current === "customers" ? "active" : ""} href="#/customers">Customers</a><a href="#/track">Track an order</a></nav></header><main>{children}</main><footer>WashTrack · Laundry order tracking</footer></>;
+  return (
+    <>
+      <header className="topbar">
+        <a className="brand" href="#/dashboard">
+          <span className="logo" aria-hidden="true" />
+          <span>
+            <b>WashTrack</b>
+            <small>Laundry order tracking</small>
+          </span>
+        </a>
+        <nav aria-label="Main navigation">
+          <a
+            className={current === "dashboard" ? "active" : ""}
+            href="#/dashboard"
+          >
+            Dashboard
+          </a>
+          <a className={current === "orders" ? "active" : ""} href="#/orders">
+            Orders
+          </a>
+          <a
+            className={current === "customers" ? "active" : ""}
+            href="#/customers"
+          >
+            Customers
+          </a>
+          <a href="#/track">Track an order</a>
+        </nav>
+      </header>
+      <main>{children}</main>
+      <footer>WashTrack · Laundry order tracking</footer>
+    </>
+  );
 }
 
 function Alert({ message, error, onClose }) {
   if (!message) return null;
-  return <div className={`alert ${error ? "alert-error" : ""}`} role="status">{message}<button onClick={onClose} aria-label="Dismiss">×</button></div>;
+  return (
+    <div className={`alert ${error ? "alert-error" : ""}`} role="status">
+      {message}
+      <button onClick={onClose} aria-label="Dismiss">
+        ×
+      </button>
+    </div>
+  );
 }
 
 function Status({ children }) {
-  const className = /ready/i.test(children) ? "ready" : /claim/i.test(children) ? "claimed" : /wash|dry/i.test(children) ? "working" : "";
+  const className = /ready/i.test(children)
+    ? "ready"
+    : /claim/i.test(children)
+      ? "claimed"
+      : /wash|dry/i.test(children)
+        ? "working"
+        : "";
   return <span className={`status ${className}`}>{children}</span>;
 }
 
@@ -26,19 +79,77 @@ function HistoryTable({ query, statusFilter, onView, onError }) {
   const [loadError, setLoadError] = useState("");
   useEffect(() => {
     let alive = true;
-    api("/history").then((data) => { if (alive) setRows(data); })
-      .catch((error) => { if (alive) setLoadError(error.message); })
-      .finally(() => { if (alive) setBusy(false); });
-    return () => { alive = false; };
+    api("/history")
+      .then((data) => {
+        if (alive) setRows(data);
+      })
+      .catch((error) => {
+        if (alive) setLoadError(error.message);
+      })
+      .finally(() => {
+        if (alive) setBusy(false);
+      });
+    return () => {
+      alive = false;
+    };
   }, []);
-  const filtered = rows.filter((row) => (!statusFilter || String(row.status_id) === statusFilter) &&
-    (!query.trim() || `${row.pickup_code} ${row.customer_name}`.toLowerCase().includes(query.trim().toLowerCase())));
-  return <div className="table-wrap">{loadError && <div className="alert alert-error">{loadError}</div>}<table><thead><tr><th>Pickup code</th><th>Customer</th><th>Status</th><th>Updated</th><th>Staff</th></tr></thead><tbody>{filtered.map((row) => <tr key={row.status_history_id}><td><button className="text-link code" onClick={() => onView(row.order_id)}>{row.pickup_code}</button></td><td>{row.customer_name}</td><td><Status>{row.status_name}</Status></td><td>{timeText(row.status_datetime)}</td><td>{row.staff_name}</td></tr>)}</tbody></table>{busy && <div className="empty">Loading order history…</div>}{!busy && !loadError && !filtered.length && <div className="empty">No history records match your search.</div>}</div>;
+  const filtered = rows.filter(
+    (row) =>
+      (!statusFilter || String(row.status_id) === statusFilter) &&
+      (!query.trim() ||
+        `${row.pickup_code} ${row.customer_name}`
+          .toLowerCase()
+          .includes(query.trim().toLowerCase())),
+  );
+  return (
+    <div className="table-wrap">
+      {loadError && <div className="alert alert-error">{loadError}</div>}
+      <table>
+        <thead>
+          <tr>
+            <th>Pickup code</th>
+            <th>Customer</th>
+            <th>Status</th>
+            <th>Updated</th>
+            <th>Staff</th>
+          </tr>
+        </thead>
+        <tbody>
+          {filtered.map((row) => (
+            <tr key={row.status_history_id}>
+              <td>
+                <button
+                  className="text-link code"
+                  onClick={() => onView(row.order_id)}
+                >
+                  {row.pickup_code}
+                </button>
+              </td>
+              <td>{row.customer_name}</td>
+              <td>
+                <Status>{row.status_name}</Status>
+              </td>
+              <td>{timeText(row.status_datetime)}</td>
+              <td>{row.staff_name}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {busy && <div className="empty">Loading order history…</div>}
+      {!busy && !loadError && !filtered.length && (
+        <div className="empty">No history records match your search.</div>
+      )}
+    </div>
+  );
 }
 
 export default function App() {
   const [route, setRoute] = useState(routeNow());
-  const [lookups, setLookups] = useState({ customers: [], staff: [], statuses: [] });
+  const [lookups, setLookups] = useState({
+    customers: [],
+    staff: [],
+    statuses: [],
+  });
   const [orders, setOrders] = useState([]);
   const [alert, setAlert] = useState({ message: "", error: false });
   const [loading, setLoading] = useState(false);
@@ -47,24 +158,37 @@ export default function App() {
   const [listRows, setListRows] = useState([]);
 
   useEffect(() => {
-    const change = () => { setRoute(routeNow()); setAlert({ message: "", error: false }); };
+    const change = () => {
+      setRoute(routeNow());
+      setAlert({ message: "", error: false });
+    };
     window.addEventListener("hashchange", change);
     if (!window.location.hash) go("dashboard");
     return () => window.removeEventListener("hashchange", change);
   }, []);
 
   const loadLookups = useCallback(async () => {
-    try { setLookups(await api("/lookups")); }
-    catch (error) { setAlert({ message: error.message, error: true }); }
+    try {
+      setLookups(await api("/lookups"));
+    } catch (error) {
+      setAlert({ message: error.message, error: true });
+    }
   }, []);
   const loadOrders = useCallback(async () => {
     setLoading(true);
-    try { setOrders(await api("/orders")); }
-    catch (error) { setAlert({ message: error.message, error: true }); }
-    finally { setLoading(false); }
+    try {
+      setOrders(await api("/orders"));
+    } catch (error) {
+      setAlert({ message: error.message, error: true });
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  useEffect(() => { loadLookups(); loadOrders(); }, [loadLookups, loadOrders]);
+  useEffect(() => {
+    loadLookups();
+    loadOrders();
+  }, [loadLookups, loadOrders]);
 
   const parts = route.split("/").filter(Boolean);
   const section = parts[0] || "dashboard";
@@ -77,60 +201,572 @@ export default function App() {
     if (statusFilter) params.set("status", statusFilter);
     let alive = true;
     setLoading(true);
-    api(`/orders?${params}`).then((data) => { if (alive) setListRows(data); })
-      .catch((error) => { if (alive) notify(error.message, true); })
-      .finally(() => { if (alive) setLoading(false); });
-    return () => { alive = false; };
+    api(`/orders?${params}`)
+      .then((data) => {
+        if (alive) setListRows(data);
+      })
+      .catch((error) => {
+        if (alive) notify(error.message, true);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
   }, [route, section, query, statusFilter, orders]);
 
   const list = listRows;
 
   async function removeOrder(order) {
-    if (!window.confirm(`Delete order ${order.pickup_code}? Its linked items, services, status history, payments, notifications, and claim records will also be deleted.`)) return false;
-    try { await api(`/orders/${order.order_id}`, { method: "DELETE" }); await loadOrders(); notify("Order deleted."); return true; }
-    catch (error) { notify(error.message, true); return false; }
+    if (
+      !window.confirm(
+        `Delete order ${order.pickup_code}? Its linked items, services, status history, payments, notifications, and claim records will also be deleted.`,
+      )
+    )
+      return false;
+    try {
+      await api(`/orders/${order.order_id}`, { method: "DELETE" });
+      await loadOrders();
+      notify("Order deleted.");
+      return true;
+    } catch (error) {
+      notify(error.message, true);
+      return false;
+    }
   }
 
-  const ordersPage = (history = false) => <Shell current="orders"><div className="page-head"><div><p className="eyebrow">STAFF DESK</p><h1>{history ? "Order history" : "Laundry orders"}</h1><p className="muted">Search and manage laundry orders.</p></div><div className="button-row"><button className={`button ${history ? "button-outline" : "button-primary"}`} onClick={() => go("orders")}>Active orders</button><button className={`button ${history ? "button-primary" : "button-outline"}`} onClick={() => go("history")}>Order history</button><button className="button button-primary" onClick={() => go("orders/new")}>＋ New order</button></div></div>
-    <Alert {...alert} onClose={() => notify("")} />
-    <div className="toolbar"><label className="search"><span aria-hidden="true">⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search pickup code or customer" aria-label="Search pickup code or customer" /></label><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter by status"><option value="">All statuses</option>{lookups.statuses.map((s) => <option key={s.status_id} value={s.status_id}>{s.status_name}</option>)}</select></div>
-    {history ? <HistoryTable query={query} statusFilter={statusFilter} onView={(id) => go(`orders/${id}`)} /> : <div className="table-wrap"><table><thead><tr><th>Pickup code</th><th>Customer</th><th>Status</th><th>Expected claim</th><th>Actions</th></tr></thead><tbody>{list.map((order) => <tr key={order.order_id}><td><button className="text-link code" onClick={() => go(`orders/${order.order_id}`)}>{order.pickup_code}</button></td><td>{order.customer_name}</td><td><Status>{order.status_name}</Status></td><td>{dateText(order.expected_claim_date)}</td><td><div className="row-actions"><button className="button button-small" onClick={() => go(`orders/${order.order_id}`)}>View</button><button className="button button-small" onClick={() => go(`orders/${order.order_id}/edit`)}>Edit</button><button className="button button-small button-danger" onClick={() => removeOrder(order)}>Delete</button></div></td></tr>)}</tbody></table>{loading && <div className="empty">Loading orders…</div>}{!loading && !list.length && <div className="empty"><b>{orders.length ? "No orders match those filters." : "No orders yet."}</b><p>{orders.length ? "Try a different search or status." : "Create your first laundry order to get started."}</p>{!orders.length && <button className="button button-primary" onClick={() => go("orders/new")}>Create an order</button>}</div>}</div>}
-    <p className="table-count">Showing {list.length}{query || statusFilter ? " matching" : ""} orders</p></Shell>;
+  const ordersPage = (history = false) => (
+    <Shell current="orders">
+      <div className="page-head">
+        <div>
+          <p className="eyebrow">STAFF DESK</p>
+          <h1>{history ? "Order history" : "Laundry orders"}</h1>
+          <p className="muted">Search and manage laundry orders.</p>
+        </div>
+        <div className="button-row">
+          <button
+            className={`button ${history ? "button-outline" : "button-primary"}`}
+            onClick={() => go("orders")}
+          >
+            Active orders
+          </button>
+          <button
+            className={`button ${history ? "button-primary" : "button-outline"}`}
+            onClick={() => go("history")}
+          >
+            Order history
+          </button>
+          <button
+            className="button button-primary"
+            onClick={() => go("orders/new")}
+          >
+            ＋ New order
+          </button>
+        </div>
+      </div>
+      <Alert {...alert} onClose={() => notify("")} />
+      <div className="toolbar">
+        <label className="search">
+          <span aria-hidden="true">⌕</span>
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search pickup code or customer"
+            aria-label="Search pickup code or customer"
+          />
+        </label>
+        <select
+          value={statusFilter}
+          onChange={(event) => setStatusFilter(event.target.value)}
+          aria-label="Filter by status"
+        >
+          <option value="">All statuses</option>
+          {lookups.statuses.map((s) => (
+            <option key={s.status_id} value={s.status_id}>
+              {s.status_name}
+            </option>
+          ))}
+        </select>
+      </div>
+      {history ? (
+        <HistoryTable
+          query={query}
+          statusFilter={statusFilter}
+          onView={(id) => go(`orders/${id}`)}
+        />
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Pickup code</th>
+                <th>Customer</th>
+                <th>Status</th>
+                <th>Expected claim</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((order) => (
+                <tr key={order.order_id}>
+                  <td>
+                    <button
+                      className="text-link code"
+                      onClick={() => go(`orders/${order.order_id}`)}
+                    >
+                      {order.pickup_code}
+                    </button>
+                  </td>
+                  <td>{order.customer_name}</td>
+                  <td>
+                    <Status>{order.status_name}</Status>
+                  </td>
+                  <td>{dateText(order.expected_claim_date)}</td>
+                  <td>
+                    <div className="row-actions">
+                      <button
+                        className="button button-small"
+                        onClick={() => go(`orders/${order.order_id}`)}
+                      >
+                        View
+                      </button>
+                      <button
+                        className="button button-small"
+                        onClick={() => go(`orders/${order.order_id}/edit`)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        className="button button-small button-danger"
+                        onClick={() => removeOrder(order)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {loading && <div className="empty">Loading orders…</div>}
+          {!loading && !list.length && (
+            <div className="empty">
+              <b>
+                {orders.length
+                  ? "No orders match those filters."
+                  : "No orders yet."}
+              </b>
+              <p>
+                {orders.length
+                  ? "Try a different search or status."
+                  : "Create your first laundry order to get started."}
+              </p>
+              {!orders.length && (
+                <button
+                  className="button button-primary"
+                  onClick={() => go("orders/new")}
+                >
+                  Create an order
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      <p className="table-count">
+        Showing {list.length}
+        {query || statusFilter ? " matching" : ""} orders
+      </p>
+    </Shell>
+  );
 
   if (section === "orders" && (parts[1] === "new" || parts[2] === "edit")) {
     const id = parts[2] === "edit" ? parts[1] : null;
-    return <OrderForm key={id || "new"} id={id} lookups={lookups} onCancel={() => go("orders")} onSaved={async (message) => { await loadOrders(); notify(message); go("orders"); }} />;
+    return (
+      <OrderForm
+        key={id || "new"}
+        id={id}
+        lookups={lookups}
+        onCancel={() => go("orders")}
+        onSaved={async (message) => {
+          await loadOrders();
+          notify(message);
+          go("orders");
+        }}
+      />
+    );
   }
   if (section === "orders" && parts[1] && parts[1] !== "new") {
-    return <OrderDetail id={parts[1]} onBack={() => go("orders")} onEdit={() => go(`orders/${parts[1]}/edit`)} onDelete={async (order) => { if (await removeOrder(order)) go("orders"); }} />;
+    return (
+      <OrderDetail
+        id={parts[1]}
+        onBack={() => go("orders")}
+        onEdit={() => go(`orders/${parts[1]}/edit`)}
+        onDelete={async (order) => {
+          if (await removeOrder(order)) go("orders");
+        }}
+      />
+    );
   }
   if (section === "history") return ordersPage(true);
   if (section === "orders") return ordersPage(false);
   if (section === "track") return <TrackPage />;
-  if (section === "customers") return <CustomersPage customers={lookups.customers} />;
-  return <Shell current="dashboard"><Alert {...alert} onClose={() => notify("")} /><div className="hero"><div><p className="eyebrow">WASHTRACK STAFF DESK</p><h1>Keep every order moving.</h1><p>Track laundry from drop-off to pickup in one simple place.</p><button className="button button-primary" onClick={() => go("orders/new")}>＋ Create new order</button></div><div className="hero-mark" aria-hidden="true">W</div></div><section className="stats"><article className="stat-card"><span>All orders</span><b>{orders.length}</b><small>Recorded in WashTrack</small></article><article className="stat-card"><span>In progress</span><b>{orders.filter((o) => !/ready|claim/i.test(o.status_name)).length}</b><small>Currently being processed</small></article><article className="stat-card"><span>Ready for pickup</span><b>{orders.filter((o) => /ready/i.test(o.status_name)).length}</b><small>Waiting for customers</small></article></section><div className="section-head"><div><h2>Recent orders</h2><p className="muted">The latest laundry activity.</p></div><button className="text-link" onClick={() => go("orders")}>View all orders →</button></div><div className="table-wrap"><table><thead><tr><th>Pickup code</th><th>Customer</th><th>Status</th><th>Expected claim</th><th /></tr></thead><tbody>{orders.slice(0, 5).map((o) => <tr key={o.order_id}><td className="code">{o.pickup_code}</td><td>{o.customer_name}</td><td><Status>{o.status_name}</Status></td><td>{dateText(o.expected_claim_date)}</td><td><button className="text-link" onClick={() => go(`orders/${o.order_id}`)}>View →</button></td></tr>)}</tbody></table>{!orders.length && <div className="empty">Your orders will appear here after you add them.</div>}</div><p className="hint">Ready notifications are recorded when an order moves to Ready for Pickup.</p></Shell>;
+  if (section === "customers")
+    return <CustomersPage customers={lookups.customers} />;
+  return (
+    <Shell current="dashboard">
+      <Alert {...alert} onClose={() => notify("")} />
+      <div className="hero">
+        <div>
+          <p className="eyebrow">WASHTRACK STAFF DESK</p>
+          <h1>Keep every order moving.</h1>
+          <p>Track laundry from drop-off to pickup in one simple place.</p>
+          <button
+            className="button button-primary"
+            onClick={() => go("orders/new")}
+          >
+            ＋ Create new order
+          </button>
+        </div>
+        <div className="hero-mark" aria-hidden="true">
+          W
+        </div>
+      </div>
+      <section className="stats">
+        <article className="stat-card">
+          <span>All orders</span>
+          <b>{orders.length}</b>
+          <small>Recorded in WashTrack</small>
+        </article>
+        <article className="stat-card">
+          <span>In progress</span>
+          <b>
+            {orders.filter((o) => !/ready|claim/i.test(o.status_name)).length}
+          </b>
+          <small>Currently being processed</small>
+        </article>
+        <article className="stat-card">
+          <span>Ready for pickup</span>
+          <b>{orders.filter((o) => /ready/i.test(o.status_name)).length}</b>
+          <small>Waiting for customers</small>
+        </article>
+      </section>
+      <div className="section-head">
+        <div>
+          <h2>Recent orders</h2>
+          <p className="muted">The latest laundry activity.</p>
+        </div>
+        <button className="text-link" onClick={() => go("orders")}>
+          View all orders →
+        </button>
+      </div>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Pickup code</th>
+              <th>Customer</th>
+              <th>Status</th>
+              <th>Expected claim</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {orders.slice(0, 5).map((o) => (
+              <tr key={o.order_id}>
+                <td className="code">{o.pickup_code}</td>
+                <td>{o.customer_name}</td>
+                <td>
+                  <Status>{o.status_name}</Status>
+                </td>
+                <td>{dateText(o.expected_claim_date)}</td>
+                <td>
+                  <button
+                    className="text-link"
+                    onClick={() => go(`orders/${o.order_id}`)}
+                  >
+                    View →
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!orders.length && (
+          <div className="empty">
+            Your orders will appear here after you add them.
+          </div>
+        )}
+      </div>
+      <p className="hint">
+        Ready notifications are recorded when an order moves to Ready for
+        Pickup.
+      </p>
+    </Shell>
+  );
 }
 
 function OrderForm({ id, lookups, onCancel, onSaved }) {
-  const [form, setForm] = useState({ pickup_code: "", expected_claim_date: "", current_status_id: "", customer_id: "", staff_id: "" });
+  const [form, setForm] = useState({
+    pickup_code: "",
+    expected_claim_date: "",
+    current_status_id: "",
+    customer_id: "",
+    staff_id: "",
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => { if (id) api(`/orders/${id}`).then((order) => setForm({ pickup_code: order.pickup_code, expected_claim_date: String(order.expected_claim_date).slice(0, 10), current_status_id: String(order.current_status_id), customer_id: String(order.customer_id), staff_id: String(order.staff_id) })).catch((e) => setError(e.message)); }, [id]);
-  const update = (event) => setForm({ ...form, [event.target.name]: event.target.value });
-  async function submit(event) {
-    event.preventDefault(); setBusy(true); setError("");
-    try { await api(id ? `/orders/${id}` : "/orders", { method: id ? "PUT" : "POST", body: JSON.stringify(form) }); await onSaved(id ? "Order changes saved." : "New order created."); }
-    catch (e) { setError(e.message); }
-    finally { setBusy(false); }
+  // Text the user types in the customer box (the real ID is kept in form.customer_id)
+  const [customerText, setCustomerText] = useState("");
+
+  useEffect(() => {
+    if (id)
+      api(`/orders/${id}`)
+        .then((order) =>
+          setForm({
+            pickup_code: order.pickup_code,
+            expected_claim_date: String(order.expected_claim_date).slice(0, 10),
+            current_status_id: String(order.current_status_id),
+            customer_id: String(order.customer_id),
+            staff_id: String(order.staff_id),
+          }),
+        )
+        .catch((e) => setError(e.message));
+  }, [id]);
+
+  // Edit form: show the current customer's name once the order and customer list have loaded
+  useEffect(() => {
+    const current = lookups.customers.find(
+      (c) => String(c.customer_id) === String(form.customer_id),
+    );
+    if (current && !customerText) setCustomerText(current.customer_name);
+  }, [lookups.customers, form.customer_id]);
+
+  const update = (event) =>
+    setForm({ ...form, [event.target.name]: event.target.value });
+
+  // Turns the typed text into a customer_id, which is what the backend needs
+  function updateCustomer(event) {
+    const text = event.target.value;
+    setCustomerText(text);
+    const typed = text.trim().toLowerCase();
+    const match =
+      lookups.customers.find(
+        (c) =>
+          `${c.customer_name} · ${c.customer_contact}`.toLowerCase() === typed,
+      ) ||
+      lookups.customers.find((c) => c.customer_name.toLowerCase() === typed);
+    setForm((f) => ({
+      ...f,
+      customer_id: match ? String(match.customer_id) : "",
+    }));
+    // Blocks saving when the typed text isn't an existing customer
+    event.target.setCustomValidity(
+      match || !text ? "" : "Pick a customer from the list.",
+    );
   }
-  return <Shell current="orders"><div className="form-shell"><button className="back-link" onClick={onCancel}>← Back to orders</button><form className="panel form-panel" onSubmit={submit}><p className="eyebrow">{id ? "UPDATE RECORD" : "NEW RECORD"}</p><h1>{id ? "Edit laundry order" : "Create a laundry order"}</h1><p className="muted">Fields marked * are required. The order date is added automatically.</p>{error && <div className="alert alert-error">{error}</div>}<label>Pickup code *<input name="pickup_code" value={form.pickup_code} onChange={update} maxLength="30" placeholder="e.g. WT-1001" required /></label><label>Customer *<select name="customer_id" value={form.customer_id} onChange={update} required><option value="">Choose a customer</option>{lookups.customers.map((c) => <option key={c.customer_id} value={c.customer_id}>{c.customer_name} · {c.customer_contact}</option>)}</select></label><label>Expected claim date *<input type="date" name="expected_claim_date" value={form.expected_claim_date} onChange={update} required /></label><label>Order status *<select name="current_status_id" value={form.current_status_id} onChange={update} required><option value="">Choose a status</option>{lookups.statuses.map((s) => <option key={s.status_id} value={s.status_id}>{s.status_name}</option>)}</select></label><label>Handled by staff *<select name="staff_id" value={form.staff_id} onChange={update} required><option value="">Choose a staff member</option>{lookups.staff.map((s) => <option key={s.staff_id} value={s.staff_id}>{s.staff_name}</option>)}</select></label><div className="form-actions"><button className="button button-primary" disabled={busy}>{busy ? "Saving…" : "Save order"}</button><button type="button" className="button button-outline" onClick={onCancel}>Cancel</button></div></form></div></Shell>;
+
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api(id ? `/orders/${id}` : "/orders", {
+        method: id ? "PUT" : "POST",
+        body: JSON.stringify(form),
+      });
+      await onSaved(id ? "Order changes saved." : "New order created.");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Shell current="orders">
+      <div className="form-shell">
+        <button className="back-link" onClick={onCancel}>
+          ← Back to orders
+        </button>
+        <form className="panel form-panel" onSubmit={submit}>
+          <p className="eyebrow">{id ? "UPDATE RECORD" : "NEW RECORD"}</p>
+          <h1>{id ? "Edit laundry order" : "Create a laundry order"}</h1>
+          <p className="muted">
+            Fields marked * are required. The order date is added automatically.
+          </p>
+          {error && <div className="alert alert-error">{error}</div>}
+          <label>
+            Pickup code *
+            <input
+              name="pickup_code"
+              value={form.pickup_code}
+              onChange={update}
+              maxLength="30"
+              placeholder="e.g. WT-1001"
+              required
+            />
+          </label>
+          <label>
+            Customer *
+            <input
+              type="text"
+              list="customer-options"
+              value={customerText}
+              onChange={updateCustomer}
+              placeholder="Type a customer name"
+              autoComplete="off"
+              required
+            />
+            <datalist id="customer-options">
+              {lookups.customers.map((c) => (
+                <option
+                  key={c.customer_id}
+                  value={`${c.customer_name} · ${c.customer_contact}`}
+                />
+              ))}
+            </datalist>
+          </label>
+          <label>
+            Expected claim date *
+            <input
+              type="date"
+              name="expected_claim_date"
+              value={form.expected_claim_date}
+              onChange={update}
+              required
+            />
+          </label>
+          <label>
+            Order status *
+            <select
+              name="current_status_id"
+              value={form.current_status_id}
+              onChange={update}
+              required
+            >
+              <option value="">Choose a status</option>
+              {lookups.statuses.map((s) => (
+                <option key={s.status_id} value={s.status_id}>
+                  {s.status_name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Handled by staff *
+            <select
+              name="staff_id"
+              value={form.staff_id}
+              onChange={update}
+              required
+            >
+              <option value="">Choose a staff member</option>
+              {lookups.staff.map((s) => (
+                <option key={s.staff_id} value={s.staff_id}>
+                  {s.staff_name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="form-actions">
+            <button className="button button-primary" disabled={busy}>
+              {busy ? "Saving…" : "Save order"}
+            </button>
+            <button
+              type="button"
+              className="button button-outline"
+              onClick={onCancel}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      </div>
+    </Shell>
+  );
 }
 
 function OrderDetail({ id, onBack, onEdit, onDelete }) {
   const [order, setOrder] = useState(null);
   const [error, setError] = useState("");
-  useEffect(() => { api(`/orders/${id}`).then(setOrder).catch((e) => setError(e.message)); }, [id]);
-  return <Shell current="orders"><button className="back-link" onClick={onBack}>← Back to orders</button>{error && <Alert message={error} error />}{!order ? <div className="empty">Loading order…</div> : <><div className="page-head"><div><p className="eyebrow">ORDER DETAILS</p><h1>{order.pickup_code}</h1><p className="muted">Created {timeText(order.order_date)}</p></div><div className="button-row"><button className="button button-outline" onClick={onEdit}>Edit order</button><button className="button button-danger" onClick={() => onDelete(order)}>Delete order</button></div></div><div className="detail-grid"><section className="panel"><h2>Order information</h2><dl><dt>Customer</dt><dd>{order.customer_name}</dd><dt>Contact</dt><dd>{order.customer_contact}</dd><dt>Current status</dt><dd><Status>{order.status_name}</Status></dd><dt>Expected claim</dt><dd>{dateText(order.expected_claim_date)}</dd><dt>Handled by</dt><dd>{order.staff_name}</dd></dl></section><section className="panel"><h2>Progress history</h2>{order.history.length ? <ol className="timeline">{order.history.map((item) => <li key={item.status_history_id}><span className="timeline-dot"/><div><b>{item.status_name}</b><small>{timeText(item.status_datetime)} · {item.staff_name}</small>{item.status_remarks && <p>{item.status_remarks}</p>}</div></li>)}</ol> : <p className="muted">No progress updates yet.</p>}</section></div></>}</Shell>;
+  useEffect(() => {
+    api(`/orders/${id}`)
+      .then(setOrder)
+      .catch((e) => setError(e.message));
+  }, [id]);
+  return (
+    <Shell current="orders">
+      <button className="back-link" onClick={onBack}>
+        ← Back to orders
+      </button>
+      {error && <Alert message={error} error />}
+      {!order ? (
+        <div className="empty">Loading order…</div>
+      ) : (
+        <>
+          <div className="page-head">
+            <div>
+              <p className="eyebrow">ORDER DETAILS</p>
+              <h1>{order.pickup_code}</h1>
+              <p className="muted">Created {timeText(order.order_date)}</p>
+            </div>
+            <div className="button-row">
+              <button className="button button-outline" onClick={onEdit}>
+                Edit order
+              </button>
+              <button
+                className="button button-danger"
+                onClick={() => onDelete(order)}
+              >
+                Delete order
+              </button>
+            </div>
+          </div>
+          <div className="detail-grid">
+            <section className="panel">
+              <h2>Order information</h2>
+              <dl>
+                <dt>Customer</dt>
+                <dd>{order.customer_name}</dd>
+                <dt>Contact</dt>
+                <dd>{order.customer_contact}</dd>
+                <dt>Current status</dt>
+                <dd>
+                  <Status>{order.status_name}</Status>
+                </dd>
+                <dt>Expected claim</dt>
+                <dd>{dateText(order.expected_claim_date)}</dd>
+                <dt>Handled by</dt>
+                <dd>{order.staff_name}</dd>
+              </dl>
+            </section>
+            <section className="panel">
+              <h2>Progress history</h2>
+              {order.history.length ? (
+                <ol className="timeline">
+                  {order.history.map((item) => (
+                    <li key={item.status_history_id}>
+                      <span className="timeline-dot" />
+                      <div>
+                        <b>{item.status_name}</b>
+                        <small>
+                          {timeText(item.status_datetime)} · {item.staff_name}
+                        </small>
+                        {item.status_remarks && <p>{item.status_remarks}</p>}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="muted">No progress updates yet.</p>
+              )}
+            </section>
+          </div>
+        </>
+      )}
+    </Shell>
+  );
 }
 
 function TrackPage() {
@@ -138,12 +774,155 @@ function TrackPage() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  async function submit(event) { event.preventDefault(); setBusy(true); setError(""); setResult(null); try { setResult(await api(`/track/${encodeURIComponent(code.trim())}`)); } catch (e) { setError(e.message); } finally { setBusy(false); } }
-  return <Shell current="track"><div className="track-layout"><section className="track-copy"><p className="eyebrow">CUSTOMER ORDER LOOKUP</p><h1>Your laundry,<br/>easy to follow.</h1><p>Enter the pickup code from your receipt to see the latest order status and expected claim date.</p><form className="track-form" onSubmit={submit}><label htmlFor="pickup">Pickup code</label><div><input id="pickup" value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. WT-1001" required maxLength="30"/><button className="button button-primary" disabled={busy}>{busy ? "Checking…" : "Track order"}</button></div></form>{error && <div className="alert alert-error">{error}</div>}</section><section className="track-result panel">{!result ? <div className="track-empty"><span className="track-icon">⌕</span><h2>Order updates appear here</h2><p>Use the pickup code provided by the laundry shop.</p></div> : <><p className="eyebrow">PICKUP CODE</p><h2>{result.pickup_code}</h2><Status>{result.status_name}</Status><p className="muted">Expected claim: <b>{dateText(result.expected_claim_date)}</b></p>{/^ready( for pickup)?$/i.test(result.status_name) && <div className="alert">WashTrack update: your laundry is ready for pickup.</div>}<p>{result.status_description}</p><h3>Progress</h3><ol className="timeline">{result.history.map((item, i) => <li key={`${item.status_name}-${i}`}><span className="timeline-dot"/><div><b>{item.status_name}</b><small>{timeText(item.status_datetime)}</small>{item.status_remarks && <p>{item.status_remarks}</p>}</div></li>)}</ol></>}</section></div></Shell>;
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setResult(null);
+    try {
+      setResult(await api(`/track/${encodeURIComponent(code.trim())}`));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Shell current="track">
+      <div className="track-layout">
+        <section className="track-copy">
+          <p className="eyebrow">CUSTOMER ORDER LOOKUP</p>
+          <h1>
+            Your laundry,
+            <br />
+            easy to follow.
+          </h1>
+          <p>
+            Enter the pickup code from your receipt to see the latest order
+            status and expected claim date.
+          </p>
+          <form className="track-form" onSubmit={submit}>
+            <label htmlFor="pickup">Pickup code</label>
+            <div>
+              <input
+                id="pickup"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="e.g. WT-1001"
+                required
+                maxLength="30"
+              />
+              <button className="button button-primary" disabled={busy}>
+                {busy ? "Checking…" : "Track order"}
+              </button>
+            </div>
+          </form>
+          {error && <div className="alert alert-error">{error}</div>}
+        </section>
+        <section className="track-result panel">
+          {!result ? (
+            <div className="track-empty">
+              <span className="track-icon">⌕</span>
+              <h2>Order updates appear here</h2>
+              <p>Use the pickup code provided by the laundry shop.</p>
+            </div>
+          ) : (
+            <>
+              <p className="eyebrow">PICKUP CODE</p>
+              <h2>{result.pickup_code}</h2>
+              <Status>{result.status_name}</Status>
+              <p className="muted">
+                Expected claim: <b>{dateText(result.expected_claim_date)}</b>
+              </p>
+              {/^ready( for pickup)?$/i.test(result.status_name) && (
+                <div className="alert">
+                  WashTrack update: your laundry is ready for pickup.
+                </div>
+              )}
+              <p>{result.status_description}</p>
+              <h3>Progress</h3>
+              <ol className="timeline">
+                {result.history.map((item, i) => (
+                  <li key={`${item.status_name}-${i}`}>
+                    <span className="timeline-dot" />
+                    <div>
+                      <b>{item.status_name}</b>
+                      <small>{timeText(item.status_datetime)}</small>
+                      {item.status_remarks && <p>{item.status_remarks}</p>}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+        </section>
+      </div>
+    </Shell>
+  );
 }
 
 function CustomersPage({ customers }) {
   const [q, setQ] = useState("");
-  const filtered = customers.filter((c) => `${c.customer_name} ${c.customer_contact}`.toLowerCase().includes(q.trim().toLowerCase()));
-  return <Shell current="customers"><div className="page-head"><div><p className="eyebrow">CUSTOMER DIRECTORY</p><h1>Customers</h1><p className="muted">Customer records linked to laundry orders.</p></div></div><label className="search customer-search"><span aria-hidden="true">⌕</span><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or contact" aria-label="Search customers"/></label><div className="table-wrap"><table><thead><tr><th>Customer</th><th>Contact number</th><th>Orders</th></tr></thead><tbody>{filtered.map((c) => <tr key={c.customer_id}><td>{c.customer_name}</td><td>{c.customer_contact}</td><td><button className="text-link" onClick={() => { setQ(c.customer_name); window.location.hash = "/orders"; }}>View orders</button></td></tr>)}</tbody></table>{!filtered.length && <div className="empty">No matching customers found.</div>}</div><p className="hint">Customer records are used when creating orders. Customer editing is outside this project’s selected CRUD table.</p></Shell>;
+  const filtered = customers.filter((c) =>
+    `${c.customer_name} ${c.customer_contact}`
+      .toLowerCase()
+      .includes(q.trim().toLowerCase()),
+  );
+  return (
+    <Shell current="customers">
+      <div className="page-head">
+        <div>
+          <p className="eyebrow">CUSTOMER DIRECTORY</p>
+          <h1>Customers</h1>
+          <p className="muted">Customer records linked to laundry orders.</p>
+        </div>
+      </div>
+      <label className="search customer-search">
+        <span aria-hidden="true">⌕</span>
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search name or contact"
+          aria-label="Search customers"
+        />
+      </label>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Customer</th>
+              <th>Contact number</th>
+              <th>Orders</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.map((c) => (
+              <tr key={c.customer_id}>
+                <td>{c.customer_name}</td>
+                <td>{c.customer_contact}</td>
+                <td>
+                  <button
+                    className="text-link"
+                    onClick={() => {
+                      setQ(c.customer_name);
+                      window.location.hash = "/orders";
+                    }}
+                  >
+                    View orders
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!filtered.length && (
+          <div className="empty">No matching customers found.</div>
+        )}
+      </div>
+      <p className="hint">
+        Customer records are used when creating orders. Customer editing is
+        outside this project’s selected CRUD table.
+      </p>
+    </Shell>
+  );
 }
